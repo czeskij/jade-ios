@@ -4,6 +4,8 @@ import CoreLocation
 @MainActor
 final class FieldLog: NSObject, ObservableObject {
     static let shared = FieldLog()
+    let motion = MotionLog()
+    private var active = false
     private let session = UUID().uuidString
     private let folder = URL.applicationSupportDirectory.appending(path: "FieldLog", directoryHint: .isDirectory)
     private var file: URL { folder.appending(path: "Jade.jsonl") }
@@ -16,6 +18,7 @@ final class FieldLog: NSObject, ObservableObject {
     @Published var enabled = !UserDefaults.standard.bool(forKey: "logDisabled") {
         didSet {
             UserDefaults.standard.set(!enabled, forKey: "logDisabled")
+            motion.update(active: active, log: self)
             record("start", version)
         }
     }
@@ -32,6 +35,8 @@ final class FieldLog: NSObject, ObservableObject {
     }
 
     func scene(_ phase: ScenePhase) {
+        active = phase == .active
+        motion.update(active: active, log: self)
         record("scene", String(describing: phase))
     }
 
@@ -120,6 +125,7 @@ struct Diagnostics: View {
                     Text("Dokładne pozycje GPS co ok. 5 s przy otwartej aplikacji, wybory i dane ZTM. Zapis lokalny do ok. 10 MB. Eksport zawiera historię lokalizacji.")
                     if let problem = log.problem { Text(problem).foregroundStyle(.red) }
                 }
+                MotionStatus(motion: log.motion)
                 Section("Notatka z terenu") {
                     TextField("Co się wydarzyło?", text: $note, axis: .vertical)
                     Button("Zapisz notatkę") {
@@ -144,6 +150,18 @@ struct Diagnostics: View {
             .confirmationDialog("Usunąć lokalne dane diagnostyczne?", isPresented: $confirm, titleVisibility: .visible) {
                 Button("Usuń", role: .destructive) { snapshot = nil; log.clear() }
             }
+        }
+    }
+}
+
+private struct MotionStatus: View {
+    @ObservedObject var motion: MotionLog
+
+    var body: some View {
+        Section("Ruch i kroki") {
+            LabeledContent("Aktywność", value: motion.activityText)
+            LabeledContent("Krokomierz", value: motion.stepText)
+            Text("Kroki liczymy od ostatniego powrotu do aplikacji. Eksport zawiera też dane ruchu z poprzednich sesji.").font(.callout)
         }
     }
 }

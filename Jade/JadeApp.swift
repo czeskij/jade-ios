@@ -7,9 +7,13 @@ struct JadeApp: App {
 
 private let ink = Color(red: 0.045, green: 0.105, blue: 0.19)
 private let yellow = Color(red: 1, green: 0.81, blue: 0.12)
-private let green = Color(red: 0, green: 0.38, blue: 0.25)
+
 
 struct Board: View {
+    @Environment(\.colorScheme) private var scheme
+    private var green: Color { scheme == .dark ? Color(red: 0.38, green: 0.94, blue: 0.74) : Color(red: 0, green: 0.38, blue: 0.25) }
+    private var surface: Color { scheme == .dark ? Color(red: 0.025, green: 0.07, blue: 0.09) : .white }
+    private var panel: Color { scheme == .dark ? Color(red: 0.06, green: 0.24, blue: 0.23) : ink }
     @StateObject private var guide = Guide()
     @State private var expanded = false
     @State private var diagnostics = false
@@ -24,10 +28,14 @@ struct Board: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 15) {
                     HStack {
-                        Text("Jade").font(.largeTitle.weight(.black)).foregroundStyle(green)
+                        HStack(spacing: 4) {
+                            Image("Gem").resizable().frame(width: 36, height: 36).accessibilityHidden(true)
+                            Text("Jade").font(.system(size: 34, weight: .regular, design: .serif))
+                                .foregroundStyle(green)
+                        }.fixedSize()
                         Button { diagnostics = true } label: {
                             Image(systemName: "waveform.path.ecg").font(.title2.bold())
-                                .frame(width: 48, height: 48).background(yellow, in: Circle())
+                                .frame(width: 48, height: 48).foregroundStyle(green).background(green.opacity(0.12), in: Circle())
                         }.accessibilityLabel("Diagnostyka")
                         Spacer()
                         if guide.manual {
@@ -105,12 +113,11 @@ struct Board: View {
                 Label(guide.reading ? "Zatrzymaj" : "Czytaj na głos",
                       systemImage: guide.reading ? "stop.fill" : "speaker.wave.3.fill")
                     .font(.title.bold()).padding(14).frame(maxWidth: .infinity, minHeight: 76)
-                    .background(yellow, in: RoundedRectangle(cornerRadius: 20))
-            }.padding(.horizontal, 20).padding(.vertical, 10).background(.white.shadow(.drop(color: ink.opacity(0.12), radius: 8)))
+                    .foregroundStyle(ink).background(yellow, in: RoundedRectangle(cornerRadius: 20))
+            }.padding(.horizontal, 20).padding(.vertical, 10).background(surface.shadow(.drop(color: ink.opacity(0.12), radius: 8)))
         }
-        .buttonStyle(.plain).foregroundStyle(ink).background(.white)
+        .buttonStyle(.plain).foregroundStyle(scheme == .dark ? Color.white : ink).background(surface)
         .environment(\.locale, Locale(identifier: "pl_PL"))
-        .preferredColorScheme(.light)
     }
 
     @ViewBuilder func route(_ stop: Stop) -> some View {
@@ -140,13 +147,13 @@ struct Board: View {
                     Text(next).font(.title.bold())
                 }
             }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
-                .foregroundStyle(.white).background(ink, in: RoundedRectangle(cornerRadius: 22))
+                .foregroundStyle(.white).background(panel, in: RoundedRectangle(cornerRadius: 22))
         }
     }
 
     func departure(_ trip: Departure, _ now: Date) -> some View {
         let line = Text(trip.routeShortName).font(.title.bold()).foregroundStyle(.white)
-            .padding(8).background(ink, in: RoundedRectangle(cornerRadius: 10))
+            .padding(8).background(panel, in: RoundedRectangle(cornerRadius: 10))
         let destination = Text(trip.headsign).font(.title2.bold())
         let remaining = Text(trip.remaining(now)).font(.title.bold())
         return VStack(alignment: .leading, spacing: 7) {
