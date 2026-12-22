@@ -1,17 +1,4 @@
 import CoreLocation
-
-struct Stop: Decodable, Identifiable {
-    let stopId: Int
-    let stopCode, stopName, type, zoneName: String
-    let stopLat, stopLon: Double
-    let nonpassenger, virtual, depot: Int
-    var id: Int { stopId }
-    var name: String { "\(stopName) \(stopCode)" }
-    var icon: String { type == "TRAM" ? "tram.fill" : "bus.fill" }
-    var point: CLLocation { CLLocation(latitude: stopLat, longitude: stopLon) }
-    var available: Bool { zoneName == "Gdańsk" && nonpassenger + virtual + depot == 0 }
-}
-
 struct Departure: Decodable {
     let routeId, tripId: Int
     let routeShortName, headsign, status: String

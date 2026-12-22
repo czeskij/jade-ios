@@ -34,8 +34,11 @@ final class Guide: NSObject, ObservableObject, @preconcurrency CLLocationManager
     }
 
     func choose(_ stop: Stop) {
-        log.record("choice", stop.name, ["id": stop.id, "options": choices.map(\.id), "previous": selected?.id ?? -1])
-        finish("Gdańsk · Wybrany ręcznie", selection: stop)
+        log.record("choice", stop.name, ["id": stop.id, "previous": selected?.id ?? -1])
+        manual = true
+        gps.stopUpdatingLocation()
+        context = ""
+        display(stop, "Wybrany ręcznie")
     }
 
     func monitor(_ id: Int) async {
@@ -54,106 +57,104 @@ final class Guide: NSObject, ObservableObject, @preconcurrency CLLocationManager
         }
     }
 
-    @Published var choices = [Nearby]()
-    @Published private var previews = [Int: [Departure]]()
+    private let districts: [String: String] = {
+        guard let url = Bundle.main.url(forResource: "Districts", withExtension: "json"),
+              let data = try? Data(contentsOf: url) else { return [:] }
+        return (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
+    }()
 
-    func preview(_ id: Int) async {
-        while !Task.isCancelled {
-            let board = try? await ZTM.board(id)
-            guard !Task.isCancelled, choices.contains(where: { $0.id == id }) else { return }
-            previews[id] = board?.upcoming ?? []
-            try? await Task.sleep(for: .seconds(30))
-        }
+    private func onward(_ trip: Departure) -> ArraySlice<Int>? {
+        guard let id = selected?.id, let path = routes[trip.key],
+              let i = path.firstIndex(of: id), i == path.lastIndex(of: id) else { return nil }
+        return path.dropFirst(i + 1)
     }
 
-    func direction(_ id: Int) -> String {
-        guard let trips = previews[id] else { return "Pobieram kierunek…" }
-        guard let first = trips.first else { return "Brak danych o kierunku" }
-        return "Linia \(first.routeShortName) → \(first.headsign)"
+    func next(_ trip: Departure) -> String? {
+        onward(trip)?.first.flatMap { names[$0] }
     }
 
-    func details(_ id: Int) -> String? {
-        guard let first = previews[id]?.first, let name = next(first, from: id) else { return nil }
-        return "Następny: \(name)"
-    }
-
-    func next(_ trip: Departure, from stopID: Int? = nil) -> String? {
-        guard let id = stopID ?? selected?.id, let path = routes[trip.key],
-              let i = path.firstIndex(of: id), i == path.lastIndex(of: id), i+1 < path.count else { return nil }
-        return names[path[i+1]]
+    func district(_ trip: Departure) -> String? {
+        guard let id = selected?.id, let origin = districts[String(id)] else { return nil }
+        return onward(trip)?.compactMap { districts[String($0)] }.first { $0 != origin }
     }
 
     @Published var reading = false
-    @Published var searching = false
+    @Published var manual = false
+    @Published var context = ""
+    private var tracker = Tracker()
+    private var active = false
 
     override init() {
         super.init()
         gps.delegate = self
         gps.desiredAccuracy = kCLLocationAccuracyBest
+        gps.pausesLocationUpdatesAutomatically = false
         voice.delegate = self
     }
 
+    func setActive(_ value: Bool) {
+        active = value
+        if !active {
+            gps.stopUpdatingLocation()
+            stopReading()
+        } else if !manual && !stops.isEmpty {
+            locate()
+        }
+    }
+
     func locate() {
-        stopReading()
-        choices = []
-        previews = [:]
-        searching = true
-        selected = nil
-        trips = []
-        status = "Szukam przystanku…"
+        manual = false
+        tracker = Tracker()
+        context = ""
+        display(nil, "Ustalam Twoją pozycję…")
+        guard active else { return }
         log.record("locate", "Uprawnienia \(gps.authorizationStatus.rawValue), precyzja \(gps.accuracyAuthorization.rawValue)")
         switch gps.authorizationStatus {
         case .notDetermined: gps.requestWhenInUseAuthorization()
-        case .authorizedAlways, .authorizedWhenInUse: gps.requestLocation()
-        default: finish("Brak dostępu do lokalizacji. Możesz go włączyć w Ustawieniach.")
+        case .authorizedAlways, .authorizedWhenInUse:
+            if gps.accuracyAuthorization == .reducedAccuracy {
+                status = "Włącz dokładną lokalizację w Ustawieniach."
+            } else { gps.startUpdatingLocation() }
+        default: status = "Brak dostępu do lokalizacji. Możesz go włączyć w Ustawieniach."
         }
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        if searching && manager.authorizationStatus != .notDetermined { locate() }
+        if active && !manual && !stops.isEmpty { locate() }
     }
 
-    func finish(_ message: String, selection: Stop? = nil) {
-        stopReading()
-        choices = []
-        previews = [:]
-        searching = false
-        if selected?.id != selection?.id { trips = []; self.message = "Pobieram odjazdy…" }
-        selected = selection
-        log.record("result", message + " " + (selection?.name ?? ""), ["id": selection?.id ?? -1])
-        status = message
+    private func display(_ stop: Stop?, _ title: String) {
+        if selected?.id != stop?.id {
+            stopReading()
+            trips = []
+            message = "Pobieram odjazdy…"
+            selected = stop
+        }
+        if status != title { status = title }
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard searching else { return }
-        if let fix = locations.last { log.position(fix, event: "decisionFix") }
-        guard let fix = locations.last, (0...60).contains(fix.horizontalAccuracy),
-              abs(fix.timestamp.timeIntervalSinceNow) < 60 else {
-            finish("GPS jest za mało dokładny. Spróbuj ponownie.")
-            return
+        guard active, !manual, let fix = locations.last else { return }
+        let sampled = log.sample(fix)
+        guard let result = tracker.update(fix, stops: stops, now: Date()) else { return }
+        if sampled || selected?.id != result.stop?.id || status != result.title {
+            log.record("result", result.title + " " + (result.stop?.name ?? ""),
+                       ["id": result.stop?.id ?? -1, "distance_m": result.distance ?? -1,
+                        "margin_m": result.margin ?? -1, "motion": result.motion.rawValue,
+                        "fix_unix": fix.timestamp.timeIntervalSince1970])
         }
-        let matches = Nearby.candidates(for: fix, among: stops)
-        let nearby = stops.map { ($0, fix.distance(from: $0.point)) }.sorted { $0.1 < $1.1 }
-        let distances: [[String: Any]] = nearby.prefix(10).map { stop, distance in
-            ["id": stop.id, "name": stop.name, "distance_m": distance, "lat": stop.stopLat, "lon": stop.stopLon]
-        }
-        log.record("candidates", matches.map { $0.stop.name }.joined(separator: ", "),
-                   ["options": matches.map(\.id), "nearest": distances])
-        guard let first = matches.first else {
-            finish("W promieniu 150 m nie ma przystanku z bazy Gdańska.")
-            return
-        }
-        if matches.count == 1 {
-            finish(first.proximity, selection: first.stop)
-        } else {
-            finish("W którą stronę jedziesz?")
-            choices = matches
-        }
+        let distance = result.distance.map { "ok. \(max(1, Int($0.rounded()))) m" } ?? ""
+        context = [distance, result.motion == .unknown ? "" : result.motion.rawValue]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+        display(result.stop, result.title)
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         log.record("gpsError", error.localizedDescription)
-        if searching { finish("Nie udało się ustalić lokalizacji. Spróbuj ponownie.") }
+        if active && !manual {
+            context = ""
+            display(nil, "Czekam na sygnał GPS…")
+        }
     }
 
     func stopReading() {
@@ -164,13 +165,11 @@ final class Guide: NSObject, ObservableObject, @preconcurrency CLLocationManager
     func read() {
         if reading { stopReading(); return }
         var words = "\(status). "
-        for choice in choices {
-            words += "\(choice.stop.name). \(direction(choice.id)). \(details(choice.id) ?? ""). "
-        }
         if let selected {
-            words += "\(selected.name). \(message). "
+            words += "\(selected.name). \(context). \(message). "
             for trip in trips.prefix(3) {
                 words += "Linia \(trip.routeShortName). Kierunek \(trip.headsign). "
+                if let area = district(trip) { words += "Przez dzielnicę \(area). " }
                 if let name = next(trip) { words += "Następny przystanek \(name). " }
                 words += (trip.live ? "Prognoza " : "Według rozkładu ") + trip.remaining(Date(), spoken: true) + ". "
             }

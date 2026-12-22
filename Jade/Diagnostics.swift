@@ -2,23 +2,20 @@ import SwiftUI
 import CoreLocation
 
 @MainActor
-final class FieldLog: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate {
+final class FieldLog: NSObject, ObservableObject {
     static let shared = FieldLog()
-    private let gps = CLLocationManager()
     private let session = UUID().uuidString
     private let folder = URL.applicationSupportDirectory.appending(path: "FieldLog", directoryHint: .isDirectory)
     private var file: URL { folder.appending(path: "Jade.jsonl") }
     private var previous: URL { folder.appending(path: "Previous.jsonl") }
     private let export = URL.temporaryDirectory.appending(path: "Jade-diagnostyka.jsonl")
     private let fm = FileManager.default
-    private var active = false
     private var lastSample = Date.distantPast
     @Published private(set) var recent = [String]()
     @Published var problem: String?
     @Published var enabled = !UserDefaults.standard.bool(forKey: "logDisabled") {
         didSet {
             UserDefaults.standard.set(!enabled, forKey: "logDisabled")
-            updateGPS()
             record("start", version)
         }
     }
@@ -30,34 +27,19 @@ final class FieldLog: NSObject, ObservableObject, @preconcurrency CLLocationMana
 
     override init() {
         super.init()
-        gps.delegate = self
-        gps.desiredAccuracy = kCLLocationAccuracyBest
         try? fm.removeItem(at: export)
         record("start", version)
     }
 
     func scene(_ phase: ScenePhase) {
-        active = phase == .active
-        updateGPS()
         record("scene", String(describing: phase))
     }
 
-    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        updateGPS()
-    }
-
-    private func updateGPS() {
-        if enabled && active && [.authorizedAlways, .authorizedWhenInUse].contains(gps.authorizationStatus) {
-            gps.startUpdatingLocation()
-        } else {
-            gps.stopUpdatingLocation()
-        }
-    }
-
-    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard active, let fix = locations.last, Date().timeIntervalSince(lastSample) >= 5 else { return }
+    func sample(_ fix: CLLocation) -> Bool {
+        guard enabled, Date().timeIntervalSince(lastSample) >= 5 else { return false }
         lastSample = Date()
         position(fix, event: "sample")
+        return true
     }
 
     func position(_ fix: CLLocation, event: String) {
