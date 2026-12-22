@@ -3,6 +3,7 @@ import Combine
 
 @MainActor
 final class MotionLog: ObservableObject {
+    private(set) var movement = Movement()
     private let activity = CMMotionActivityManager()
     private let pedometer = CMPedometer()
     private var run: UUID?
@@ -10,12 +11,13 @@ final class MotionLog: ObservableObject {
     @Published private(set) var stepText = "Wstrzymano"
 
     func update(active: Bool, log: FieldLog) {
+        movement = Movement()
         if run != nil {
             activity.stopActivityUpdates()
             pedometer.stopUpdates()
             run = nil
         }
-        guard active && log.enabled else {
+        guard active else {
             activityText = "Wstrzymano"
             stepText = "Wstrzymano"
             return
@@ -49,6 +51,7 @@ final class MotionLog: ObservableObject {
                     @unknown default: confidence = "nieznana"
                     }
                     let label = flags.isEmpty ? "Nieznana" : flags.map { $0.2 }.joined(separator: ", ")
+                    self.movement.classify(flags.map { $0.1 }, confidence: value.confidence.rawValue, at: Date())
                     self.activityText = "\(label) · pewność \(confidence)"
                     log.record("activity", self.activityText, ["run": token.uuidString,
                         "start_unix": value.startDate.timeIntervalSince1970,
@@ -73,6 +76,7 @@ final class MotionLog: ObservableObject {
                     fields["pace_s_m"] = value.currentPace
                     fields["floors_up"] = value.floorsAscended
                     fields["floors_down"] = value.floorsDescended
+                    self.movement.count(value.numberOfSteps.intValue, at: value.endDate)
                     self.stepText = "Kroki: \(value.numberOfSteps)" + (value.distance.map { " · \($0.intValue) m" } ?? "")
                     log.record("pedometer", self.stepText, fields)
                 }

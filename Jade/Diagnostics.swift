@@ -139,6 +139,12 @@ struct Diagnostics: View {
                     if let snapshot { ShareLink("Udostępnij kopię dziennika", item: snapshot) }
                     Button("Usuń historię", role: .destructive) { confirm = true }
                 }
+                if let url = Bundle.main.url(forResource: "Platforms", withExtension: "json") {
+                    Section("Geometria peronów") {
+                        ShareLink("Udostępnij bazę peronów OSM", item: url)
+                        Link("© OpenStreetMap contributors · ODbL 1.0", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
+                    }
+                }
                 Section("Ostatnie zdarzenia tej sesji") {
                     ForEach(Array(log.recent.enumerated()), id: \.offset) { _, line in
                         Text(line).font(.body.monospacedDigit())

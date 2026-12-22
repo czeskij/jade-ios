@@ -136,11 +136,11 @@ final class Guide: NSObject, ObservableObject, @preconcurrency CLLocationManager
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard active, !manual, let fix = locations.last else { return }
         let sampled = log.sample(fix)
-        guard let result = tracker.update(fix, stops: stops, now: Date()) else { return }
+        guard let result = tracker.update(fix, stops: stops, now: Date(), movement: log.motion.movement) else { return }
         if sampled || selected?.id != result.stop?.id || status != result.title {
             log.record("result", result.title + " " + (result.stop?.name ?? ""),
                        ["id": result.stop?.id ?? -1, "distance_m": result.distance ?? -1,
-                        "margin_m": result.margin ?? -1, "motion": result.motion.rawValue,
+                        "platform_way": Platform.all[result.stop?.id ?? -1]?.way ?? -1, "margin_m": result.margin ?? -1, "motion": result.motion.rawValue,
                         "fix_unix": fix.timestamp.timeIntervalSince1970])
         }
         let distance = result.distance.map { "ok. \(max(1, Int($0.rounded()))) m" } ?? ""

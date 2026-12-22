@@ -11,36 +11,46 @@ func draw(size: Int, icon: Bool, path: String) throws {
     }
     c.translateBy(x: 0, y: CGFloat(size))
     c.scaleBy(x: CGFloat(size) / 100, y: -CGFloat(size) / 100)
+    // A jade tram with a rounded body, bright destination sign and curved tracks.
+    let night = 0x073732
+    let body = icon ? 0x68ebbc : 0x0ead82
+    let glass = 0x073c39
+    func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ radius: CGFloat, _ fill: Int) {
+        c.setFillColor(color(fill))
+        c.addPath(CGPath(roundedRect: CGRect(x: x, y: y, width: w, height: h),
+                         cornerWidth: radius, cornerHeight: radius, transform: nil))
+        c.fillPath()
+    }
     if icon {
         let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                                  colors: [color(0x103f3a), color(0x041c25)] as CFArray, locations: nil)!
-        c.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 80, y: 100), options: [.drawsAfterEndLocation])
-        c.translateBy(x: 12, y: 12)
-        c.scaleBy(x: 0.76, y: 0.76)
+                                  colors: [color(0x086453), color(night)] as CFArray, locations: nil)!
+        c.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 50, y: 100), options: [.drawsAfterEndLocation])
+        c.translateBy(x: 10, y: 10)
+        c.scaleBy(x: 0.8, y: 0.8)
     }
-    func facet(_ rgb: Int, _ points: [(Int, Int)]) {
-        c.beginPath()
-        c.addLines(between: points.map { CGPoint(x: $0.0, y: $0.1) })
-        c.closePath()
-        c.setFillColor(color(rgb))
-        c.setStrokeColor(color(rgb))
-        c.setLineWidth(0.35)
-        c.drawPath(using: .fillStroke)
+    c.setLineCap(.round)
+    c.setLineWidth(7)
+    c.setStrokeColor(color(body))
+    for x: CGFloat in [38, 74] {
+        c.move(to: CGPoint(x: x, y: 74))
+        c.addCurve(to: CGPoint(x: x - 19, y: 96), control1: CGPoint(x: x, y: 87),
+                   control2: CGPoint(x: x - 8, y: 92))
+        c.strokePath()
     }
-    let top = (50, 1), a = (20, 11), b = (6, 40), d = (50, 99), e = (94, 40), f = (80, 11)
-    let l = (26, 40), r = (74, 40), u = (50, 16), v = (50, 62)
-    facet(0x11a67d, [top,a,b,d,e,f])
-    facet(0x99ffce, [a,top,u,l])
-    facet(0x4ee6af, [top,f,r,u])
-    facet(0x36d49d, [a,b,l])
-    facet(0x079977, [f,e,r])
-    facet(0x00826b, [l,u,r,v])
-    facet(0x05ac83, [b,d,l])
-    facet(0x006552, [e,d,r])
-    facet(0x5ef2b7, [l,v,d])
-    facet(0x23c597, [r,v,d])
-    c.setFillColor(color(0xe4fff3))
-    c.fillEllipse(in: CGRect(x: 36, y: 25, width: 28, height: 28))
+    box(10, 4, 80, 76, 22, body)
+    box(35, 11, 30, 7, 3.5, glass)
+    box(18, 24, 64, 32, 10, glass)
+    c.saveGState()
+    c.addPath(CGPath(roundedRect: CGRect(x: 18, y: 24, width: 64, height: 32),
+                     cornerWidth: 10, cornerHeight: 10, transform: nil))
+    c.clip()
+    c.setLineWidth(11)
+    c.setStrokeColor(color(0x20635a))
+    c.move(to: CGPoint(x: 58, y: 19))
+    c.addLine(to: CGPoint(x: 31, y: 61))
+    c.strokePath()
+    c.restoreGState()
+    for x: CGFloat in [23, 67] { box(x, 62, 10, 10, 5, 0xffe379) }
     let rep = NSBitmapImageRep(cgImage: c.makeImage()!)
     try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
 }

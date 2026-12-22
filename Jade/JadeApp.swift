@@ -67,14 +67,17 @@ struct Board: View {
                     }
                     Link("Dane ZTM Gdańsk · CC BY", destination: URL(string: "https://ckan.multimediagdansk.pl/dataset/c24aa637-3619-4dc2-a171-a23eec8f2172")!)
                         .font(.headline).foregroundStyle(green)
+                    Link("© OpenStreetMap contributors · ODbL", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
+                        .font(.headline).foregroundStyle(green)
                     Link("Granice dzielnic · Miasto Gdańsk · CC BY", destination: URL(string: "https://ckan.multimediagdansk.pl/dataset/granice-dzielnic-w-gdansku")!)
                         .font(.headline).foregroundStyle(green)
                 }.padding(.horizontal, 20).padding(.bottom)
             }
-            .onChange(of: guide.selected?.id) { expanded = false; reader.scrollTo("top", anchor: .top) }
+            .observeValue(guide.selected?.id) { _ in expanded = false; reader.scrollTo("top", anchor: .top) }
         }
         .sheet(isPresented: $diagnostics) { Diagnostics(log: .shared) }
-        .onChange(of: phase, initial: true) { FieldLog.shared.scene(phase); guide.setActive(phase == .active) }
+        .onAppear { updatePhase(phase) }
+        .observeValue(phase) { newPhase in updatePhase(newPhase) }
         .task { await guide.load() }
         .task(id: phase == .active ? guide.selected?.id : nil) {
             if phase == .active, let id = guide.selected?.id { await guide.monitor(id) }
@@ -118,6 +121,11 @@ struct Board: View {
         }
         .buttonStyle(.plain).foregroundStyle(scheme == .dark ? Color.white : ink).background(surface)
         .environment(\.locale, Locale(identifier: "pl_PL"))
+    }
+
+    private func updatePhase(_ newPhase: ScenePhase) {
+        FieldLog.shared.scene(newPhase)
+        guide.setActive(newPhase == .active)
     }
 
     @ViewBuilder func route(_ stop: Stop) -> some View {
@@ -174,5 +182,15 @@ struct Board: View {
             Text("Na żywo \(trip.expected, style: .time)").foregroundStyle(green).fixedSize()
         }
         Text("Plan \(trip.theoreticalTime, style: .time)").fixedSize()
+    }
+}
+
+private extension View {
+    @ViewBuilder func observeValue<T: Equatable>(_ value: T, perform action: @escaping (T) -> Void) -> some View {
+        if #available(iOS 17, *) {
+            onChange(of: value) { _, newValue in action(newValue) }
+        } else {
+            onChange(of: value, perform: action)
+        }
     }
 }
