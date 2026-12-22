@@ -1,0 +1,56 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ objectVersion = 77;
+ objects = {
+ 0000000000000000000000AA = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+ 0000000000000000000000A1 = {isa = PBXProject; buildConfigurationList = 0000000000000000000000A2; mainGroup = 0000000000000000000000A3; productRefGroup = 0000000000000000000000A4; targets = (0000000000000000000000A5,); developmentRegion = pl; knownRegions = (pl,Base,); preferredProjectObjectVersion = 77; };
+ 0000000000000000000000A2 = {isa = XCConfigurationList; buildConfigurations = (0000000000000000000000B1,0000000000000000000000B2,); defaultConfigurationName = Release; };
+ 0000000000000000000000A3 = {isa = PBXGroup; children = (0000000000000000000000A6,0000000000000000000000A4,); sourceTree = "<group>"; };
+ 0000000000000000000000A4 = {isa = PBXGroup; children = (0000000000000000000000A7,); name = Products; sourceTree = "<group>"; };
+ 0000000000000000000000A5 = {isa = PBXNativeTarget; buildConfigurationList = 0000000000000000000000A8; buildPhases = (0000000000000000000000A9,0000000000000000000000AA,); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (0000000000000000000000A6,); name = Jade; productName = Jade; productReference = 0000000000000000000000A7; productType = "com.apple.product-type.application"; };
+ 0000000000000000000000A6 = {isa = PBXFileSystemSynchronizedRootGroup; path = Jade; sourceTree = "<group>"; };
+ 0000000000000000000000A7 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Jade.app; sourceTree = BUILT_PRODUCTS_DIR; };
+ 0000000000000000000000A8 = {isa = XCConfigurationList; buildConfigurations = (0000000000000000000000B3,0000000000000000000000B4,); defaultConfigurationName = Release; };
+ 0000000000000000000000A9 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+ 0000000000000000000000B1 = {isa = XCBuildConfiguration; name = Debug; buildSettings = { SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; };
+ 0000000000000000000000B2 = {isa = XCBuildConfiguration; name = Release; buildSettings = {}; };
+ 0000000000000000000000B3 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
+ SDKROOT = iphoneos;
+ PRODUCT_NAME = Jade; ALWAYS_SEARCH_USER_PATHS = NO;
+ IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+ TARGETED_DEVICE_FAMILY = 1;
+ SWIFT_VERSION = 5.0;
+ PRODUCT_BUNDLE_IDENTIFIER = works.fkm.jade;
+ DEVELOPMENT_TEAM = FP8VG2F245;
+ CODE_SIGN_STYLE = Automatic;
+ MARKETING_VERSION = 1.0;
+ CURRENT_PROJECT_VERSION = 1;
+ ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+ INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+ GENERATE_INFOPLIST_FILE = YES;
+ INFOPLIST_KEY_CFBundleDisplayName = "Jade";
+ INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Jade szuka przystanków w Gdańsku i zapisuje pozycje GPS lokalnie podczas testów. Możesz wyłączyć zapis w Diagnostyce.";
+ INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+ INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+ }; };
+ 0000000000000000000000B4 = {isa = XCBuildConfiguration; name = Release; buildSettings = {
+ SDKROOT = iphoneos;
+ PRODUCT_NAME = Jade; ALWAYS_SEARCH_USER_PATHS = NO;
+ IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+ TARGETED_DEVICE_FAMILY = 1;
+ SWIFT_VERSION = 5.0;
+ PRODUCT_BUNDLE_IDENTIFIER = works.fkm.jade;
+ DEVELOPMENT_TEAM = FP8VG2F245;
+ CODE_SIGN_STYLE = Automatic;
+ MARKETING_VERSION = 1.0;
+ CURRENT_PROJECT_VERSION = 1;
+ ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+ INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+ GENERATE_INFOPLIST_FILE = YES;
+ INFOPLIST_KEY_CFBundleDisplayName = "Jade";
+ INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Jade szuka przystanków w Gdańsku i zapisuje pozycje GPS lokalnie podczas testów. Możesz wyłączyć zapis w Diagnostyce.";
+ INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+ INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+ }; };
+ }; rootObject = 0000000000000000000000A1; }
