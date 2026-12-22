@@ -37,7 +37,7 @@ final class Guide: NSObject, ObservableObject, @preconcurrency CLLocationManager
         log.record("choice", stop.name, ["id": stop.id, "previous": selected?.id ?? -1])
         manual = true
         gps.stopUpdatingLocation()
-        context = ""
+        distanceText = ""
         display(stop, "Wybrany ręcznie")
     }
 
@@ -57,11 +57,17 @@ final class Guide: NSObject, ObservableObject, @preconcurrency CLLocationManager
         }
     }
 
-    private let districts: [String: String] = {
-        guard let url = Bundle.main.url(forResource: "Districts", withExtension: "json"),
-              let data = try? Data(contentsOf: url) else { return [:] }
-        return (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
-    }()
+    @Published var lines: LineIndex?
+    var lineNames: [String] {
+        guard let selected else { return [] }
+        return (lines ?? LineIndex()).names(at: selected.id, upcoming: trips.map(\.routeShortName))
+    }
+
+    var lineSummary: String {
+        let names = lineNames
+        guard !names.isEmpty else { return "" }
+        return (lines == nil ? "Wkrótce: " : "Linie: ") + names.joined(separator: ", ")
+    }
 
     private func onward(_ trip: Departure) -> ArraySlice<Int>? {
         guard let id = selected?.id, let path = routes[trip.key],
@@ -73,14 +79,9 @@ final class Guide: NSObject, ObservableObject, @preconcurrency CLLocationManager
         onward(trip)?.first.flatMap { names[$0] }
     }
 
-    func district(_ trip: Departure) -> String? {
-        guard let id = selected?.id, let origin = districts[String(id)] else { return nil }
-        return onward(trip)?.compactMap { districts[String($0)] }.first { $0 != origin }
-    }
-
     @Published var reading = false
     @Published var manual = false
-    @Published var context = ""
+    @Published var distanceText = ""
     private var tracker = Tracker()
     private var active = false
 
@@ -105,7 +106,7 @@ final class Guide: NSObject, ObservableObject, @preconcurrency CLLocationManager
     func locate() {
         manual = false
         tracker = Tracker()
-        context = ""
+        distanceText = ""
         display(nil, "Ustalam Twoją pozycję…")
         guard active else { return }
         log.record("locate", "Uprawnienia \(gps.authorizationStatus.rawValue), precyzja \(gps.accuracyAuthorization.rawValue)")
@@ -143,16 +144,14 @@ final class Guide: NSObject, ObservableObject, @preconcurrency CLLocationManager
                         "platform_way": Platform.all[result.stop?.id ?? -1]?.way ?? -1, "margin_m": result.margin ?? -1, "motion": result.motion.rawValue,
                         "fix_unix": fix.timestamp.timeIntervalSince1970])
         }
-        let distance = result.distance.map { "ok. \(max(1, Int($0.rounded()))) m" } ?? ""
-        context = [distance, result.motion == .unknown ? "" : result.motion.rawValue]
-            .filter { !$0.isEmpty }.joined(separator: " · ")
+        distanceText = result.distance.map { "ok.\u{00a0}\(max(1, Int($0.rounded())))\u{00a0}m" } ?? ""
         display(result.stop, result.title)
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         log.record("gpsError", error.localizedDescription)
         if active && !manual {
-            context = ""
+            distanceText = ""
             display(nil, "Czekam na sygnał GPS…")
         }
     }
@@ -166,10 +165,11 @@ final class Guide: NSObject, ObservableObject, @preconcurrency CLLocationManager
         if reading { stopReading(); return }
         var words = "\(status). "
         if let selected {
-            words += "\(selected.name). \(context). \(message). "
+            words += "\(distanceText). \(selected.name). "
+            if !lineSummary.isEmpty { words += lineSummary + ". " }
+            words += message + " "
             for trip in trips.prefix(3) {
                 words += "Linia \(trip.routeShortName). Kierunek \(trip.headsign). "
-                if let area = district(trip) { words += "Przez dzielnicę \(area). " }
                 if let name = next(trip) { words += "Następny przystanek \(name). " }
                 words += (trip.live ? "Prognoza " : "Według rozkładu ") + trip.remaining(Date(), spoken: true) + ". "
             }

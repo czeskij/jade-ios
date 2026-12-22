@@ -92,3 +92,12 @@ enum ZTM {
         return routes
     }
 }
+
+extension ZTM {
+    static func lines(for day: String, paths: [String: [Int]]) async throws -> LineIndex {
+        let url = base + "22313c56-5acf-41c7-a5fd-dc5dc72b3851/download/routes.json"
+        let days: [String: LineIndex.Day] = try await fetch(url)
+        guard let catalog = days[day] else { throw URLError(.resourceUnavailable) }
+        return LineIndex(paths: paths, lines: catalog.routes)
+    }
+}

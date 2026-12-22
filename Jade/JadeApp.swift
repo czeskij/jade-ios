@@ -51,9 +51,13 @@ struct Board: View {
                         route(stop)
                         Text("Najbliższe odjazdy").font(.title.bold()).accessibilityAddTraits(.isHeader)
                         if !guide.message.isEmpty { Text(guide.message).font(.title2) }
-                        ForEach(Array(guide.trips.prefix(expanded ? 8 : 3).enumerated()), id: \.offset) { _, trip in
-                            departure(trip, Date())
-                            Divider()
+                        ForEach(Array(guide.trips.prefix(expanded ? 8 : 3).enumerated()), id: \.offset) { index, trip in
+                            if index == 0 {
+                                firstDeparture(trip, Date())
+                            } else {
+                                departure(trip, Date())
+                                Divider()
+                            }
                         }
                         if guide.trips.count > 3 {
                             Button(expanded ? "Pokaż mniej" : "Więcej odjazdów") { expanded.toggle() }
@@ -69,8 +73,6 @@ struct Board: View {
                         .font(.headline).foregroundStyle(green)
                     Link("© OpenStreetMap contributors · ODbL", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
                         .font(.headline).foregroundStyle(green)
-                    Link("Granice dzielnic · Miasto Gdańsk · CC BY", destination: URL(string: "https://ckan.multimediagdansk.pl/dataset/granice-dzielnic-w-gdansku")!)
-                        .font(.headline).foregroundStyle(green)
                 }.padding(.horizontal, 20).padding(.bottom)
             }
             .observeValue(guide.selected?.id) { _ in expanded = false; reader.scrollTo("top", anchor: .top) }
@@ -85,15 +87,22 @@ struct Board: View {
         .task(id: phase) {
             guard phase == .active else { return }
             var loaded = ""
+            var indexed = ""
             while !Task.isCancelled {
                 let day = ZTM.day()
                 if day != loaded {
                     guide.routes = [:]
+                    guide.lines = nil
                     if let paths = try? await ZTM.routes(for: day), !Task.isCancelled {
                         guide.routes = paths
                         FieldLog.shared.record("routes", "\(paths.count) tras")
                         loaded = day
                     }
+                }
+                if loaded == day && indexed != day,
+                   let lines = try? await ZTM.lines(for: day, paths: guide.routes), !Task.isCancelled {
+                    guide.lines = lines
+                    indexed = day
                 }
                 try? await Task.sleep(for: .seconds(60))
             }
@@ -130,33 +139,43 @@ struct Board: View {
 
     @ViewBuilder func route(_ stop: Stop) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Label(guide.status, systemImage: stop.icon).font(.title3.bold())
+            let title = guide.distanceText.isEmpty ? guide.status : guide.status + " · " + guide.distanceText
+            Label(title, systemImage: stop.icon).font(.title3.bold()).foregroundStyle(green)
             ViewThatFits(in: .horizontal) {
                 Text(stop.name).font(.system(size: heading, weight: .black)).fixedSize()
                 Text(stop.name).font(.system(size: heading * 0.78, weight: .black)).fixedSize()
                 Text(stop.name).font(.system(size: heading * 0.78, weight: .black))
                     .fixedSize(horizontal: false, vertical: true)
             }.accessibilityAddTraits(.isHeader)
-            if !guide.context.isEmpty {
-                Text(guide.context).font(.title3.bold()).foregroundStyle(green)
+            if !guide.lineSummary.isEmpty {
+                Text(guide.lineSummary).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
             }
         }
-        if let trip = guide.trips.first {
-            let area = guide.district(trip)
-            VStack(alignment: .leading, spacing: 5) {
-                Label("Linia \(trip.routeShortName) · " + (area == nil ? "Kierunek" : "W stronę dzielnicy"),
-                      systemImage: "arrow.right.circle.fill")
-                    .font(.title3.bold()).foregroundStyle(yellow)
-                Text(area ?? trip.headsign).font(.system(size: heading * 0.82, weight: .heavy))
-                    .fixedSize(horizontal: false, vertical: true)
-                if let next = guide.next(trip) {
-                    Divider().overlay(.white.opacity(0.55)).padding(.vertical, 6)
-                    Text("Następny przystanek").font(.title3)
-                    Text(next).font(.title.bold())
-                }
-            }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
-                .foregroundStyle(.white).background(panel, in: RoundedRectangle(cornerRadius: 22))
-        }
+    }
+
+    func firstDeparture(_ trip: Departure, _ now: Date) -> some View {
+        let line = Text(trip.routeShortName).font(.title.bold()).foregroundStyle(ink)
+            .padding(.horizontal, 12).padding(.vertical, 5)
+            .background(yellow, in: RoundedRectangle(cornerRadius: 10))
+        let remaining = Text(trip.remaining(now)).font(.largeTitle.bold()).foregroundStyle(yellow)
+        return VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack { line; Spacer(); remaining.fixedSize() }
+                VStack(alignment: .leading) { line; remaining }
+            }
+            Text(trip.headsign).font(.largeTitle.weight(.heavy))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { times(trip, highlighted: true) }.fixedSize()
+                VStack(alignment: .leading) { times(trip, highlighted: true) }
+            }.font(.title3.bold())
+            if let next = guide.next(trip) {
+                Divider().overlay(.white.opacity(0.55)).padding(.vertical, 3)
+                Text("Następny przystanek").font(.title3)
+                Text(next).font(.title.bold())
+            }
+        }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(.white).background(panel, in: RoundedRectangle(cornerRadius: 22))
+            .accessibilityElement(children: .combine)
     }
 
     func departure(_ trip: Departure, _ now: Date) -> some View {
@@ -170,18 +189,18 @@ struct Board: View {
                 VStack(alignment: .leading) { HStack { line; remaining }; destination }
             }
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 16) { times(trip) }
+                HStack(spacing: 16) { times(trip) }.fixedSize()
                 VStack(alignment: .leading) { times(trip) }
             }
         }.font(.title3.bold()).frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder func times(_ trip: Departure) -> some View {
+    @ViewBuilder func times(_ trip: Departure, highlighted: Bool = false) -> some View {
         if trip.live {
-            Text("Na żywo \(trip.expected, style: .time)").foregroundStyle(green).fixedSize()
+            Text("Na żywo \(trip.expected, style: .time)").foregroundStyle(highlighted ? Color.white : green)
         }
-        Text("Plan \(trip.theoreticalTime, style: .time)").fixedSize()
+        Text("Plan \(trip.theoreticalTime, style: .time)")
     }
 }
 
