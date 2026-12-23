@@ -48,12 +48,12 @@ struct Board: View {
                         }
                     }.id("top")
                     if let stop = guide.selected {
-                        route(stop)
+                        route(stop).onAppear { guide.visible("firstStop", id: stop.id) }
                         Text("Najbliższe odjazdy").font(.title.bold()).accessibilityAddTraits(.isHeader)
                         if !guide.message.isEmpty { Text(guide.message).font(.title2) }
                         ForEach(Array(guide.trips.prefix(expanded ? 8 : 3).enumerated()), id: \.offset) { index, trip in
                             if index == 0 {
-                                firstDeparture(trip, Date())
+                                firstDeparture(trip, Date()).onAppear { guide.visible("firstDeparture", id: stop.id) }
                             } else {
                                 departure(trip, Date())
                                 Divider()
@@ -63,6 +63,8 @@ struct Board: View {
                             Button(expanded ? "Pokaż mniej" : "Więcej odjazdów") { expanded.toggle() }
                                 .font(.title2.bold()).foregroundStyle(green)
                         }
+                    } else if !guide.options.isEmpty {
+                        alternatives()
                     } else {
                         Text(guide.status).font(.largeTitle.bold())
                     }
@@ -81,9 +83,6 @@ struct Board: View {
         .onAppear { updatePhase(phase) }
         .observeValue(phase) { newPhase in updatePhase(newPhase) }
         .task { await guide.load() }
-        .task(id: phase == .active ? guide.selected?.id : nil) {
-            if phase == .active, let id = guide.selected?.id { await guide.monitor(id) }
-        }
         .task(id: phase) {
             guard phase == .active else { return }
             var loaded = ""
@@ -135,6 +134,38 @@ struct Board: View {
     private func updatePhase(_ newPhase: ScenePhase) {
         FieldLog.shared.scene(newPhase)
         guide.setActive(newPhase == .active)
+    }
+
+    @ViewBuilder private func alternatives() -> some View {
+        let common = Set(guide.options.map(\.stopName)).count == 1
+        VStack(alignment: .leading, spacing: 5) {
+            if common && !guide.status.hasPrefix("Oddalasz"), let first = guide.options.first {
+                Text(first.stopName).font(.largeTitle.weight(.heavy))
+            }
+            Text(guide.status).font(.title2.bold()).foregroundStyle(green)
+        }
+        .onAppear { guide.visible("firstStop", id: guide.options.first?.id ?? -1) }
+        ForEach(guide.options) { stop in
+            VStack(alignment: .leading, spacing: 12) {
+                Label(common ? "Słupek " + stop.stopCode : stop.name, systemImage: stop.icon)
+                    .font(.title2.bold()).foregroundStyle(yellow).accessibilityAddTraits(.isHeader)
+                if guide.previousID == stop.id {
+                    Text("Ostatnio rozpoznany").font(.headline)
+                }
+                let notice = guide.notice(stop.id)
+                if !notice.isEmpty { Text(notice).font(.title3) }
+                ForEach(Array(guide.departures(stop.id).prefix(2).enumerated()), id: \.offset) { index, trip in
+                    if index > 0 { Divider().overlay(.white.opacity(0.5)) }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(trip.routeShortName) → \(trip.headsign)").font(.title.bold())
+                        Text("\(trip.remaining(Date())) · \(trip.live ? "Na żywo" : "Plan") \(trip.expected, style: .time)")
+                            .font(.title3.bold())
+                    }.accessibilityElement(children: .combine)
+                        .onAppear { guide.visible("firstDeparture", id: stop.id) }
+                }
+            }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                .foregroundStyle(.white).background(panel, in: RoundedRectangle(cornerRadius: 20))
+        }
     }
 
     @ViewBuilder func route(_ stop: Stop) -> some View {

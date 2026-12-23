@@ -23,6 +23,9 @@ struct Estimate {
     let motion: Motion
     var distance: Double? = nil
     var margin: Double? = nil
+    var candidates: [Stop] = []
+    var expires: Date?
+    var departureStops: [Stop] { stop.map { [$0] } ?? candidates }
 }
 
 struct Movement {
@@ -88,6 +91,9 @@ struct Platform: Decodable {
 }
 
 struct Tracker {
+    private var rideUntil = Date.distantPast
+    private var fallback: [Stop] = []
+    private var fallbackTime = Date.distantPast
     private var crossing: (id: Int, since: Date)?
     private var visited: Int?
     private var closest: Double?
@@ -99,19 +105,36 @@ struct Tracker {
     mutating func update(_ fix: CLLocation, stops: [Stop], now: Date, movement: Movement = Movement()) -> Estimate? {
         guard abs(now.timeIntervalSince(fix.timestamp)) <= 10,
               history.last.map({ $0.timestamp < fix.timestamp }) ?? true else { return nil }
-        if let last = history.last, fix.timestamp.timeIntervalSince(last.timestamp) > 15 { self = Tracker() }
-        let waiting = Estimate(stop: nil, title: "Ustalam Twoją pozycję…", motion: .unknown)
-        guard (0...35).contains(fix.horizontalAccuracy) else {
-            if let last = history.last, fix.timestamp.timeIntervalSince(last.timestamp) < 6 { return nil }
-            self = Tracker()
-            return waiting
+        if !(0...35).contains(fix.horizontalAccuracy) {
+            return lostSignal(at: now)
         }
+        if let last = history.last, fix.timestamp.timeIntervalSince(last.timestamp) > 15 { self = Tracker() }
+        var result = estimate(fix, stops: stops, now: now, movement: movement)
+        if let stop = result.stop, !fallback.contains(where: { $0.id == stop.id }) {
+            fallback = [stop] + fallback.prefix(5)
+        }
+        result.candidates = fallback
+        fallbackTime = now
+        return result
+    }
+
+    func lostSignal(at now: Date) -> Estimate {
+        let recent = now.timeIntervalSince(fallbackTime) <= 25 ? fallback : []
+        return Estimate(stop: nil, title: recent.isEmpty ? "Czekam na sygnał GPS…" : "Słaby GPS · ostatnia lokalizacja",
+                        motion: .unknown, candidates: recent, expires: recent.isEmpty ? nil : fallbackTime.addingTimeInterval(25))
+    }
+
+    private mutating func estimate(_ fix: CLLocation, stops: [Stop], now: Date, movement: Movement) -> Estimate {
         let age: (CLLocation) -> Double = { fix.timestamp.timeIntervalSince($0.timestamp) }
         history.removeAll { age($0) > 15 }
         history.append(fix)
         let speeds = history.filter { age($0) <= 6 && $0.speed >= 0 }.map(\.speed).sorted()
         let speed = speeds.isEmpty ? -1 : speeds[speeds.count / 2]
-        let motion = movement.resolve(speed: speed, now: now)
+        let detected = movement.resolve(speed: speed, now: now)
+        // Keep the ride through short vehicle stops. Walking ends the hold.
+        if detected == .riding { rideUntil = now.addingTimeInterval(35) }
+        if detected == .walking { rideUntil = .distantPast }
+        let motion: Motion = now < rideUntil ? .riding : detected
         // Smooth short GPS jumps. Older points carry less weight while moving.
         let nearby = stops.compactMap { stop -> (stop: Stop, distance: Double, score: Double)? in
             guard abs(stop.stopLat - fix.coordinate.latitude) < 0.002,
@@ -131,6 +154,7 @@ struct Tracker {
             }
             return (stop, distance, sum / weights)
         }.sorted { $0.score < $1.score }
+        fallback = []
         guard let best = nearby.first else {
             current = nil
             visited = nil
@@ -139,6 +163,11 @@ struct Tracker {
             crossing = nil
             return Estimate(stop: nil, title: "Brak przystanku w promieniu 150 m", motion: motion)
         }
+        // Keep the displayed order stable even if GPS alternates across the road.
+        let radius = max(15, fix.horizontalAccuracy * 1.4)
+        fallback = nearby.filter {
+            $0.stop.stopName == best.stop.stopName || $0.score <= best.score + radius
+        }.prefix(6).map(\.stop).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         let gap = nearby.dropFirst().first.map { $0.score - best.score } ?? 300
         let clear = gap > max(3, fix.horizontalAccuracy * 1.4) && fix.horizontalAccuracy <= 20
         // Confirm a crossing only after remaining beside the other platform.
@@ -191,8 +220,8 @@ struct Tracker {
             current = nil
             let contenders = nearby.filter { $0.score - best.score <= max(3, fix.horizontalAccuracy * 1.4) }
             let sameName = contenders.allSatisfy { $0.stop.stopName == best.stop.stopName }
-            let title = sameName ? "W pobliżu: \(best.stop.stopName). Ustalam kierunek…" : "Ustalam dokładny przystanek…"
-            return Estimate(stop: nil, title: title, motion: motion, margin: gap)
+            let title = motion == .riding ? "W pobliżu trasy" : sameName ? "Ustalam kierunek…" : "Przystanki w pobliżu"
+            return Estimate(stop: nil, title: title, motion: motion, distance: best.distance, margin: gap)
         }
         let certain = clear && best.stop.id == chosen.stop.id
         let point = chosen.stop.point

@@ -48,6 +48,16 @@ struct TrackerTests {
         precondition(sample(225, 54, speed: 1)?.stop?.id == 1)
         precondition(sample(230, 54.00019, speed: 1)?.title.hasPrefix("Oddalasz") == true)
         precondition(sample(235, 54.0002, speed: 1)?.stop?.id == 2)
+        tracker = Tracker()
+        let split = sample(300, 54.0001)
+        precondition(split?.stop == nil && split?.departureStops.map(\.id) == [1, 2])
+        precondition(sample(305, 54)?.stop?.id == 1)
+        precondition(sample(311, 54, error: 60)?.departureStops.contains { $0.id == 1 } == true)
+        precondition(sample(331, 54, error: 60)?.departureStops.isEmpty == true)
+        precondition(sample(350, 54, speed: 8)?.motion == .riding)
+        precondition(sample(358, 54, speed: 0)?.motion == .riding)
+        precondition(sample(366, 54, speed: 0)?.motion == .riding)
+        precondition(sample(374, 54, speed: 1.4)?.motion == .walking)
         print("Tracker checks passed")
     }
 }

@@ -10,8 +10,6 @@ final class Guide: NSObject, ObservableObject, @preconcurrency CLLocationManager
     @Published var stops = [Stop]()
     @Published var selected: Stop?
     @Published var status = "Pobieram przystanki…"
-    @Published var message = ""
-    @Published var trips = [Departure]()
     @Published var routes = [String: [Int]]()
     private var names = [Int: String]()
 
@@ -35,25 +33,62 @@ final class Guide: NSObject, ObservableObject, @preconcurrency CLLocationManager
 
     func choose(_ stop: Stop) {
         log.record("choice", stop.name, ["id": stop.id, "previous": selected?.id ?? -1])
+        signalTimeout?.cancel()
+        signalTimeout = nil
         manual = true
         gps.stopUpdatingLocation()
         distanceText = ""
         display(stop, "Wybrany ręcznie")
     }
 
-    func monitor(_ id: Int) async {
-        while !Task.isCancelled {
-            do {
-                let board = try await ZTM.board(id)
-                guard !Task.isCancelled, selected?.id == id else { return }
-                trips = board.upcoming
-                message = trips.isEmpty ? "Brak najbliższych odjazdów w ZTM." : ""
-            } catch {
-                guard !Task.isCancelled else { return }
-                trips = []
-                message = "Brak aktualnych danych ZTM. Ponawiam za chwilę."
+    @Published private(set) var options: [Stop] = []
+    @Published private var boards: [Int: [Departure]] = [:]
+    @Published private var failures = Set<Int>()
+    private var workers = [Int: Task<Void, Never>]()
+    private var started = ProcessInfo.processInfo.systemUptime
+    private var measured = Set<String>()
+    @Published private(set) var previousID: Int?
+    private var signalTimeout: Task<Void, Never>?
+
+    var trips: [Departure] { selected.flatMap { boards[$0.id] } ?? [] }
+    var message: String { selected.map { notice($0.id) } ?? "" }
+    func departures(_ id: Int) -> [Departure] { boards[id] ?? [] }
+
+    func notice(_ id: Int) -> String {
+        if failures.contains(id) { return "Brak aktualnych danych ZTM. Ponawiam za chwilę." }
+        guard let rows = boards[id] else { return "Pobieram odjazdy…" }
+        return rows.isEmpty ? "Brak najbliższych odjazdów w ZTM." : ""
+    }
+
+    func visible(_ event: String, id: Int) {
+        guard active, measured.insert(event).inserted else { return }
+        let ms = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
+        log.record(event, "\(ms) ms", ["elapsed_ms": ms, "stop": id, "confirmed": selected != nil])
+    }
+
+    private func watch(_ stops: [Stop]) {
+        let ids = Set(stops.map(\.id))
+        for id in Set(workers.keys).subtracting(ids) {
+            workers.removeValue(forKey: id)?.cancel()
+            boards[id] = nil
+            failures.remove(id)
+        }
+        for id in ids where workers[id] == nil {
+            workers[id] = Task { [weak self] in
+                while !Task.isCancelled {
+                    do {
+                        let board = try await ZTM.board(id)
+                        guard !Task.isCancelled else { return }
+                        self?.failures.remove(id)
+                        self?.boards[id] = board.upcoming
+                    } catch {
+                        guard !Task.isCancelled else { return }
+                        self?.boards[id] = nil
+                        self?.failures.insert(id)
+                    }
+                    try? await Task.sleep(for: .seconds(20))
+                }
             }
-            try? await Task.sleep(for: .seconds(20))
         }
     }
 
@@ -94,7 +129,15 @@ final class Guide: NSObject, ObservableObject, @preconcurrency CLLocationManager
     }
 
     func setActive(_ value: Bool) {
+        guard active != value else { return }
         active = value
+        signalTimeout?.cancel()
+        signalTimeout = nil
+        if active {
+            started = ProcessInfo.processInfo.systemUptime
+            measured.removeAll()
+            if manual, let selected { watch([selected]) }
+        } else { watch([]) }
         if !active {
             gps.stopUpdatingLocation()
             stopReading()
@@ -105,6 +148,9 @@ final class Guide: NSObject, ObservableObject, @preconcurrency CLLocationManager
 
     func locate() {
         manual = false
+        previousID = nil
+        signalTimeout?.cancel()
+        signalTimeout = nil
         tracker = Tracker()
         distanceText = ""
         display(nil, "Ustalam Twoją pozycję…")
@@ -124,14 +170,42 @@ final class Guide: NSObject, ObservableObject, @preconcurrency CLLocationManager
         if active && !manual && !stops.isEmpty { locate() }
     }
 
-    private func display(_ stop: Stop?, _ title: String) {
-        if selected?.id != stop?.id {
+    private func display(_ stop: Stop?, _ title: String, nearby: [Stop] = []) {
+        let visible = stop == nil ? nearby : []
+        if selected?.id != stop?.id || visible.map(\.id) != options.map(\.id) {
             stopReading()
-            trips = []
-            message = "Pobieram odjazdy…"
             selected = stop
+            options = visible
         }
         if status != title { status = title }
+        if active {
+            var targets = nearby
+            if let stop {
+                targets = [stop] + nearby.filter { $0.id != stop.id && $0.stopName == stop.stopName }.prefix(2)
+            }
+            watch(targets)
+        }
+    }
+
+    private func show(_ result: Estimate) {
+        distanceText = result.distance.map { "ok.\u{00a0}\(max(1, Int($0.rounded())))\u{00a0}m" } ?? ""
+        if let id = result.stop?.id {
+            previousID = id
+        } else if !result.candidates.contains(where: { $0.id == previousID }) || result.motion == .riding {
+            previousID = nil
+        }
+        display(result.stop, result.title, nearby: result.candidates)
+        if let expires = result.expires, signalTimeout == nil {
+            signalTimeout = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(max(0, expires.timeIntervalSinceNow)))
+                guard !Task.isCancelled else { return }
+                self?.display(nil, "Czekam na sygnał GPS…")
+                self?.signalTimeout = nil
+            }
+        } else if result.expires == nil {
+            signalTimeout?.cancel()
+            signalTimeout = nil
+        }
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
@@ -140,19 +214,17 @@ final class Guide: NSObject, ObservableObject, @preconcurrency CLLocationManager
         guard let result = tracker.update(fix, stops: stops, now: Date(), movement: log.motion.movement) else { return }
         if sampled || selected?.id != result.stop?.id || status != result.title {
             log.record("result", result.title + " " + (result.stop?.name ?? ""),
-                       ["id": result.stop?.id ?? -1, "distance_m": result.distance ?? -1,
+                       ["id": result.stop?.id ?? -1, "options": result.departureStops.map(\.id), "distance_m": result.distance ?? -1,
                         "platform_way": Platform.all[result.stop?.id ?? -1]?.way ?? -1, "margin_m": result.margin ?? -1, "motion": result.motion.rawValue,
                         "fix_unix": fix.timestamp.timeIntervalSince1970])
         }
-        distanceText = result.distance.map { "ok.\u{00a0}\(max(1, Int($0.rounded())))\u{00a0}m" } ?? ""
-        display(result.stop, result.title)
+        show(result)
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         log.record("gpsError", error.localizedDescription)
         if active && !manual {
-            distanceText = ""
-            display(nil, "Czekam na sygnał GPS…")
+            show(tracker.lostSignal(at: Date()))
         }
     }
 
@@ -172,6 +244,13 @@ final class Guide: NSObject, ObservableObject, @preconcurrency CLLocationManager
                 words += "Linia \(trip.routeShortName). Kierunek \(trip.headsign). "
                 if let name = next(trip) { words += "Następny przystanek \(name). " }
                 words += (trip.live ? "Prognoza " : "Według rozkładu ") + trip.remaining(Date(), spoken: true) + ". "
+            }
+        }
+        for option in options {
+            if option.id == previousID { words += "Ostatnio rozpoznany przystanek. " }
+            words += "\(option.name). \(notice(option.id)) "
+            for trip in departures(option.id).prefix(2) {
+                words += "Linia \(trip.routeShortName). Kierunek \(trip.headsign). \(trip.remaining(Date(), spoken: true)). "
             }
         }
         log.record("speech", words)

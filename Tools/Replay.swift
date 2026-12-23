@@ -16,7 +16,7 @@ struct Replay {
         precondition(!Platform.all.isEmpty)
         var counts = [String: Int]()
         var last: Stop?
-        var total = 0, skipped = 0, identified = 0, verified = 0, choices = 0
+        var available = 0, total = 0, skipped = 0, identified = 0, verified = 0, choices = 0
         for line in try String(contentsOfFile: args[1], encoding: .utf8).split(separator: "\n") {
             let row = try JSONSerialization.jsonObject(with: Data(line.utf8)) as! [String: Any]
             let d = row["data"] as! [String: Any]
@@ -52,9 +52,10 @@ struct Replay {
             }
             counts[result.title, default: 0] += 1
             if result.stop != nil { identified += 1 }
-            print(time, result.stop?.name ?? "?", result.title, result.motion.rawValue, Int(result.distance ?? -1))
+            if !result.departureStops.isEmpty { available += 1 }
+            print(time, result.stop?.name ?? "?", result.title, result.motion.rawValue, result.departureStops.map(\.id))
             last = result.stop
         }
-        print("samples", total, "assigned", identified, "skipped", skipped, "choices matched", verified, "/", choices, counts)
+        print("samples", total, "withStops", available, "assigned", identified, "skipped", skipped, "choices matched", verified, "/", choices, counts)
     }
 }
